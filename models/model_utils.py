@@ -9,18 +9,59 @@ BatchNorm2d = nn.BatchNorm2d
 bn_mom = 0.1
 algc = False
 
+import math
+import torch
+import torch.nn as nn
+
+# BatchNorm2d and bn_mom are assumed to be defined as in your original code
+
+
+class DepthwiseSeparableConv(nn.Module):
+    def __init__(self, in_ch, out_ch, stride=1):
+        super().__init__()
+        self.depthwise = nn.Conv2d(in_ch, in_ch, kernel_size=3, stride=stride,
+                                   padding=1, groups=in_ch, bias=False)
+        self.pointwise = nn.Conv2d(in_ch, out_ch, kernel_size=1, bias=False)
+
+    def forward(self, x):
+        return self.pointwise(self.depthwise(x))
+
+
+class SelfAttention2d(nn.Module):
+    def __init__(self, channels, reduction=8):
+        super().__init__()
+        inner = max(channels // reduction, 1)
+        self.inner = inner
+        self.query = nn.Conv2d(channels, inner, kernel_size=1, bias=False)
+        self.key = nn.Conv2d(channels, inner, kernel_size=1, bias=False)
+        self.value = nn.Conv2d(channels, channels, kernel_size=1, bias=False)
+        self.gamma = nn.Parameter(torch.zeros(1))  # starts as identity
+
+    def forward(self, x):
+        B, C, H, W = x.shape
+        q = self.query(x).flatten(2).transpose(1, 2)   # B x N x C'
+        k = self.key(x).flatten(2)                     # B x C' x N
+        v = self.value(x).flatten(2)                   # B x C  x N
+
+        attn = torch.softmax(torch.bmm(q, k) / math.sqrt(self.inner), dim=-1)  # B x N x N
+        out = torch.bmm(v, attn.transpose(1, 2)).view(B, C, H, W)
+        return x + self.gamma * out
+
+
 class BasicBlock(nn.Module):
     expansion = 1
 
     def __init__(self, inplanes, planes, stride=1, downsample=None, no_relu=False):
         super(BasicBlock, self).__init__()
-        self.conv1 = nn.Conv2d(inplanes, planes, kernel_size=3, stride=stride,
-                               padding=1, bias=False)
+        self.conv1 = DepthwiseSeparableConv(inplanes, planes, stride=stride)
         self.bn1 = BatchNorm2d(planes, momentum=bn_mom)
         self.relu = nn.ReLU(inplace=True)
-        self.conv2 = nn.Conv2d(planes, planes, kernel_size=3,
-                               padding=1, bias=False)
+
+        self.attn = SelfAttention2d(planes)
+
+        self.conv2 = DepthwiseSeparableConv(planes, planes, stride=1)
         self.bn2 = BatchNorm2d(planes, momentum=bn_mom)
+
         self.downsample = downsample
         self.stride = stride
         self.no_relu = no_relu
@@ -32,18 +73,19 @@ class BasicBlock(nn.Module):
         out = self.bn1(out)
         out = self.relu(out)
 
+        out = self.attn(out)
+
         out = self.conv2(out)
         out = self.bn2(out)
 
         if self.downsample is not None:
             residual = self.downsample(x)
 
-        out += residual
+        out = out + residual
 
         if self.no_relu:
             return out
-        else:
-            return self.relu(out)
+        return self.relu(out)
 
 class Bottleneck(nn.Module):
     expansion = 2
