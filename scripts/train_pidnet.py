@@ -152,7 +152,7 @@ def save_epoch_predictions(model, dataset, device, epoch):
     model.eval()
 
     with torch.no_grad():
-        for index in range(len(dataset)):
+        for index in range(min(8, len(dataset))):
             sample = dataset[index]
 
             image = sample["image"].unsqueeze(0).to(device)
@@ -517,17 +517,18 @@ def main():
         # Save visualizations
         # --------------------
 
-        save_epoch_predictions(
-            model=model,
-            dataset=trainset,
-            device=device,
-            epoch=epoch + 1,
-        )
+        if epoch == 0 or (epoch + 1) % 5 == 0:
+            save_epoch_predictions(
+                model=model,
+                dataset=trainset,
+                device=device,
+                epoch=epoch + 1,
+            )
 
-        print(
-            "saved visualizations:",
-            VIS_DIR,
-        )
+            print(
+                "saved visualizations:",
+                VIS_DIR,
+            )
 
 
 if __name__ == "__main__":
