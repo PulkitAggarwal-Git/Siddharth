@@ -27,24 +27,37 @@ class DepthwiseSeparableConv(nn.Module):
         return self.pointwise(self.depthwise(x))
 
 
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
 class SelfAttention2d(nn.Module):
-    def __init__(self, channels, reduction=8):
+    def __init__(self, channels, reduction=8, max_kv_tokens=1024):
         super().__init__()
         inner = max(channels // reduction, 1)
         self.inner = inner
+        self.max_kv_tokens = max_kv_tokens
         self.query = nn.Conv2d(channels, inner, kernel_size=1, bias=False)
         self.key = nn.Conv2d(channels, inner, kernel_size=1, bias=False)
         self.value = nn.Conv2d(channels, channels, kernel_size=1, bias=False)
-        self.gamma = nn.Parameter(torch.zeros(1))  # starts as identity
+        self.gamma = nn.Parameter(torch.zeros(1))
 
     def forward(self, x):
         B, C, H, W = x.shape
-        q = self.query(x).flatten(2).transpose(1, 2)   # B x N x C'
-        k = self.key(x).flatten(2)                     # B x C' x N
-        v = self.value(x).flatten(2)                   # B x C  x N
+        N = H * W
 
-        attn = torch.softmax(torch.bmm(q, k) / math.sqrt(self.inner), dim=-1)  # B x N x N
-        out = torch.bmm(v, attn.transpose(1, 2)).view(B, C, H, W)
+        # Pool keys/values so there are at most ~max_kv_tokens of them
+        factor = max(1, math.ceil(math.sqrt(N / self.max_kv_tokens)))
+        kv_in = F.avg_pool2d(x, factor, ceil_mode=True) if factor > 1 else x
+
+        q = self.query(x).flatten(2).transpose(1, 2)        # B x N  x C'
+        k = self.key(kv_in).flatten(2)                      # B x C'  x M
+        v = self.value(kv_in).flatten(2).transpose(1, 2)    # B x M  x C
+
+        attn = torch.softmax(torch.bmm(q, k) / math.sqrt(self.inner), dim=-1)  # B x N x M
+        out = torch.bmm(attn, v).transpose(1, 2).reshape(B, C, H, W)
         return x + self.gamma * out
 
 
