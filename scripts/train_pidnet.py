@@ -243,7 +243,7 @@ def main():
         imgnet_pretrained=False,
     ).to(device)
 
-        checkpoint_path = Path(
+    checkpoint_path = Path(
         "pretrained_models/imagenet/PIDNet_S_ImageNet.pth.tar"
     )
 
