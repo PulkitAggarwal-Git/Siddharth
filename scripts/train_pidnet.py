@@ -243,36 +243,39 @@ def main():
         imgnet_pretrained=False,
     ).to(device)
 
-    checkpoint_path = Path(
+        checkpoint_path = Path(
         "pretrained_models/imagenet/PIDNet_S_ImageNet.pth.tar"
     )
 
-    checkpoint = torch.load(
-        checkpoint_path,
-        map_location="cpu",
-    )
+    if checkpoint_path.exists():
+        checkpoint = torch.load(
+            checkpoint_path,
+            map_location="cpu",
+        )
 
-    pretrained_state = checkpoint["state_dict"]
-    model_state = model.state_dict()
+        pretrained_state = checkpoint["state_dict"]
+        model_state = model.state_dict()
 
-    matched_state = {
-        k: v
-        for k, v in pretrained_state.items()
-        if k in model_state
-        and v.shape == model_state[k].shape
-    }
+        matched_state = {
+            k: v
+            for k, v in pretrained_state.items()
+            if k in model_state
+            and v.shape == model_state[k].shape
+        }
 
-    model_state.update(matched_state)
+        model_state.update(matched_state)
 
-    model.load_state_dict(
-        model_state,
-        strict=False,
-    )
+        model.load_state_dict(
+            model_state,
+            strict=False,
+        )
 
-    print(
-        "ImageNet pretrained parameters loaded:",
-        len(matched_state),
-    )
+        print(
+            "ImageNet pretrained parameters loaded:",
+            len(matched_state),
+        )
+    else:
+        print("No pretrained weights found, training from scratch")
 
     # --------------------
     # Loss / optimizer
